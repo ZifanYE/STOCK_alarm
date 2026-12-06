@@ -1,0 +1,52 @@
+name: quant-check
+
+# 改了策略/平台代码的 PR 自动跑：未来函数检查 + 全部策略回测，结果写在运行摘要里。
+# 只读，不提交、不推送。也可以手动运行。
+
+on:
+  pull_request:
+    paths:
+      - 'quant/**'
+      - 'signals.py'
+      - '.github/workflows/quant_check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore database
+        uses: actions/cache/restore@v4
+        with:
+          path: data/market.db
+          key: market-db-${{ github.run_id }}
+          restore-keys: |
+            market-db-
+
+      - name: Lookahead check
+        run: |
+          set -o pipefail
+          python -m quant check all --samples 4 | tee check.txt
+
+      - name: Backtest
+        run: |
+          set -o pipefail
+          python -m quant backtest all | tee backtest.txt
+          {
+            echo '### 回测（真实 market.db）'; echo '```'; cat backtest.txt; echo '```'
+            echo '### 未来函数检查'; echo '```'; tail -3 check.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

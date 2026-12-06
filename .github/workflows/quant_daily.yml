@@ -1,0 +1,96 @@
+name: quant-daily
+
+# 每天 daily-signal 跑完后自动接着跑：
+#   1. 模拟盘推进到最新交易日（data/paper/*.json，提交回本仓库）
+#   2. 全部策略重新回测，导出 reports/platform/*.json
+#   3. 把导出的 JSON 推到 Astock 的 data/platform/，网站「策略中心」读取
+# 也可以在 Actions 页面手动运行。
+
+on:
+  workflow_run:
+    workflows: [daily-signal]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quant-daily
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main              # 拿 daily-signal 刚提交的最新 main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore database
+        uses: actions/cache/restore@v4
+        with:
+          path: data/market.db
+          key: market-db-${{ github.run_id }}
+          restore-keys: |
+            market-db-
+
+      - name: Paper trading
+        run: |
+          if [ ! -f data/market.db ]; then
+            echo "❌ 没取到 market.db 缓存，先让 daily-signal 跑一次"; exit 1
+          fi
+          python -m quant paper
+
+      - name: Backtest & export
+        run: python -m quant export
+
+      - name: Commit paper accounts
+        run: |
+          git config user.name  "signal-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/paper/ reports/platform/
+          if git diff --staged --quiet; then
+            echo "无变化"; exit 0
+          fi
+          git commit -m "quant $(TZ=Asia/Shanghai date +%F)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep $((i * 5))
+          done
+          echo "❌ 推送失败"; exit 1
+
+      - name: Checkout Astock
+        uses: actions/checkout@v4
+        with:
+          repository: ZifanYE/Astock
+          token: ${{ secrets.ASTOCK_TOKEN }}
+          path: astock
+
+      - name: Upload to Astock
+        run: |
+          mkdir -p astock/data/platform
+          cp reports/platform/*.json astock/data/platform/
+          cd astock
+          git config user.name  "signal-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add data/platform/
+          if git diff --staged --quiet; then
+            echo "Astock 上的策略数据无变化"; exit 0
+          fi
+          git commit -m "策略中心 $(TZ=Asia/Shanghai date +%F)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep $((i * 5))
+          done
+          echo "❌ 推送 Astock 失败"; exit 1
