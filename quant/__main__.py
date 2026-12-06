@@ -1,0 +1,117 @@
+"""
+python -m quant list                                  列出策略和参数
+python -m quant backtest green_shrink                 回测一个策略
+python -m quant backtest all --start 2023-01-01       回测全部登记的策略
+python -m quant backtest green_shrink --set hold_days=5 --set stop_loss=0.05
+python -m quant paper                                 模拟盘推进到最新交易日
+python -m quant export                                回测 + 模拟盘 → reports/platform/*.json
+python -m quant check green_shrink                    检查策略有没有未来函数
+"""
+import argparse
+import sys
+
+from .data import MarketData
+from .engine import backtest
+from .strategies import ACTIVE, STRATEGIES, build
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
+
+def _parse_set(items):
+    out = {}
+    for it in items or []:
+        k, v = it.split("=", 1)
+        try:
+            v = int(v)
+        except ValueError:
+            try:
+                v = float(v)
+            except ValueError:
+                pass
+        out[k] = v
+    return out
+
+
+def _pct(v):
+    return "—" if v is None else f"{v:+.1%}"
+
+
+def cmd_list(_):
+    for key, (name, params) in ACTIVE.items():
+        s = build(key)
+        print(f"  {key:<14} {s.title}　{s.params}\n  {'':<14} {s.description}")
+    others = set(STRATEGIES) - {n for n, _ in ACTIVE.values()}
+    if others:
+        print(f"\n  已登记但未启用：{sorted(others)}")
+
+
+def cmd_backtest(a):
+    data = MarketData.from_db()
+    keys = list(ACTIVE) if a.strategy == "all" else [a.strategy]
+    print(f"数据 {data.dates[0]} ~ {data.dates[-1]}，{len(data.codes)} 只股票\n")
+    print(f"  {'策略':<14} {'总收益':>8} {'年化':>8} {'基准':>8} {'超额':>8} {'最大回撤':>8} "
+          f"{'夏普':>6} {'交易':>5} {'胜率':>6} {'平均每笔':>8}")
+    for k in keys:
+        res = backtest(build(k, **_parse_set(a.set)), data, start=a.start, end=a.end,
+                       capital=a.capital)
+        m = res.metrics
+        print(f"  {k:<14} {_pct(m['total_return']):>8} {_pct(m['annual_return']):>8} "
+              f"{_pct(m.get('bench_return')):>8} {_pct(m.get('excess_return')):>8} "
+              f"{_pct(m['max_drawdown']):>8} {m['sharpe'] or 0:>6.2f} {m.get('trades', 0):>5} "
+              f"{_pct(m.get('win_rate')).lstrip('+'):>6} {_pct(m.get('avg_trade_return')):>8}")
+    print(f"\n  区间 {res.start} ~ {res.end}（前 120 个交易日留作指标热身）")
+
+
+def cmd_paper(_):
+    from .paper import run
+    data = MarketData.from_db()
+    print(f"模拟盘：数据截至 {data.dates[-1]}")
+    run(data)
+
+
+def cmd_export(a):
+    from .report import export
+    data = MarketData.from_db()
+    export(data, out_dir=a.out, start=a.start)
+
+
+def cmd_check(a):
+    from .check import lookahead
+    data = MarketData.from_db()
+    keys = list(ACTIVE) if a.strategy == "all" else [a.strategy]
+    failed = []
+    for k in keys:
+        print(f"{k}：")
+        if lookahead(lambda: build(k), data, samples=a.samples):
+            failed.append(k)
+    print("\n❌ 有未来函数：" + "、".join(failed) if failed else "\n✅ 全部通过")
+    sys.exit(1 if failed else 0)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="python -m quant")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list").set_defaults(fn=cmd_list)
+    b = sub.add_parser("backtest")
+    b.add_argument("strategy", help="策略 key，或 all")
+    b.add_argument("--start"); b.add_argument("--end")
+    b.add_argument("--capital", type=float, default=1_000_000)
+    b.add_argument("--set", action="append", metavar="参数=值", help="临时改参数，可多次")
+    b.set_defaults(fn=cmd_backtest)
+    sub.add_parser("paper").set_defaults(fn=cmd_paper)
+    e = sub.add_parser("export")
+    e.add_argument("--out", default="reports/platform"); e.add_argument("--start")
+    e.set_defaults(fn=cmd_export)
+    c = sub.add_parser("check")
+    c.add_argument("strategy", help="策略 key，或 all")
+    c.add_argument("--samples", type=int, default=8)
+    c.set_defaults(fn=cmd_check)
+    a = ap.parse_args()
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()
