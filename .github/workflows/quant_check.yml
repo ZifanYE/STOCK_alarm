@@ -50,3 +50,9 @@ jobs:
             echo '### 回测（真实 market.db）'; echo '```'; cat backtest.txt; echo '```'
             echo '### 未来函数检查'; echo '```'; tail -3 check.txt; echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Factor research
+        run: |
+          set -o pipefail
+          python -m quant factors --check --out "" | tee factors.txt
+          { echo '### 因子体检'; echo '```'; cat factors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

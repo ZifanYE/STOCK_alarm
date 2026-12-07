@@ -55,6 +55,11 @@ jobs:
       - name: Backtest & export
         run: python -m quant export
 
+      # 因子体检：出错也不影响模拟盘提交
+      - name: Factor research
+        continue-on-error: true
+        run: python -m quant factors --out reports/platform
+
       - name: Commit paper accounts
         run: |
           git config user.name  "signal-bot"

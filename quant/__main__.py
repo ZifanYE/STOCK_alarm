@@ -6,6 +6,8 @@ python -m quant backtest green_shrink --set hold_days=5 --set stop_loss=0.05
 python -m quant paper                                 模拟盘推进到最新交易日
 python -m quant export                                回测 + 模拟盘 → reports/platform/*.json
 python -m quant check green_shrink                    检查策略有没有未来函数
+python -m quant factors                               因子体检 → 打印表格 + reports/platform/factors.json
+python -m quant factors --check                       先检查每个因子有没有未来函数
 """
 import argparse
 import sys
@@ -91,6 +93,39 @@ def cmd_check(a):
     sys.exit(1 if failed else 0)
 
 
+def _clean(o):
+    """JSON 不认 NaN/inf，也不认 numpy 类型。"""
+    import math
+    if isinstance(o, dict):
+        return {str(k): _clean(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_clean(v) for v in o]
+    if hasattr(o, "item"):
+        o = o.item()
+    if isinstance(o, float):
+        return None if math.isnan(o) or math.isinf(o) else round(o, 6)
+    return o
+
+
+def cmd_factors(a):
+    import json
+    import os
+    from .research import check_lookahead, run, text_report
+    data = MarketData.from_db()
+    if a.check:
+        print("因子未来函数检查：")
+        bad = check_lookahead(data, samples=a.samples)
+        print("\n❌ 有未来函数：" + "、".join(bad) if bad else "\n✅ 全部通过\n")
+        if bad:
+            sys.exit(1)
+    res = run(data, unlock_test=a.unlock_test)
+    print(text_report(res))
+    if a.out:
+        os.makedirs(a.out, exist_ok=True)
+        with open(os.path.join(a.out, "factors.json"), "w", encoding="utf-8") as f:
+            json.dump(_clean(res), f, ensure_ascii=False, separators=(",", ":"))
+
+
 def main():
     ap = argparse.ArgumentParser(prog="python -m quant")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -109,6 +144,12 @@ def main():
     c.add_argument("strategy", help="策略 key，或 all")
     c.add_argument("--samples", type=int, default=8)
     c.set_defaults(fn=cmd_check)
+    f = sub.add_parser("factors")
+    f.add_argument("--check", action="store_true", help="先做未来函数检查")
+    f.add_argument("--samples", type=int, default=4)
+    f.add_argument("--unlock-test", action="store_true", help="打开测试期（定稿时才用）")
+    f.add_argument("--out", default="reports/platform", help="JSON 输出目录，空字符串=不写")
+    f.set_defaults(fn=cmd_factors)
     a = ap.parse_args()
     a.fn(a)
 
