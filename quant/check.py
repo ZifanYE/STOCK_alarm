@@ -8,21 +8,21 @@
 import numpy as np
 
 from .broker import Account
-from .data import MarketData
+from .data import EXTRA, MarketData
 from .strategy import Context
 
 
 def truncate(data: MarketData, end: str) -> MarketData:
-    bars = []
-    for f in MarketData.FIELDS:
-        s = getattr(data, f).loc[:end].stack().rename(f)
-        bars.append(s)
+    """只保留 end 及以前的数据（成分股名单也一起截断）。"""
     import pandas as pd
-    df = pd.concat(bars, axis=1).reset_index()
-    df.columns = ["date", "code", *MarketData.FIELDS]
+    fields = MarketData.FIELDS + [f for f in EXTRA if getattr(data, f) is not None]
+    df = pd.concat([getattr(data, f).loc[:end].stack().rename(f) for f in fields], axis=1)
+    df = df.dropna(subset=["close"]).reset_index()
+    df.columns = ["date", "code", *fields]
     meta = pd.DataFrame({"code": list(data.names), "name": list(data.names.values()),
                          "industry": [data.industry.get(c, "") for c in data.names]})
-    return MarketData(df, meta)
+    return MarketData(df, meta, universe=data.universe.loc[:end] if data.point_in_time else None,
+                      source=data.source)
 
 
 def lookahead(make_strategy, data: MarketData, samples: int = 8, seed: int = 0) -> list[str]:

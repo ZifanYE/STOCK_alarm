@@ -15,8 +15,9 @@ from .strategies import ACTIVE, build
 
 OUT_DIR = os.path.join("reports", "platform")
 SCHEMA_VERSION = 1
+NOTE_BIASED = "回测股票池为当前沪深300 成分股，存在幸存者偏差，结果偏乐观。"
+NOTE_PIT = "回测每天只在当天的沪深300 成分股里选股（历史成分股，无幸存者偏差），剔除 ST。"
 NOTES = [
-    "回测股票池为当前沪深300 成分股，存在幸存者偏差，结果偏乐观。",
     "价格为前复权；按次日开盘价成交，含佣金万2.5（最低5元）、印花税0.05%、滑点0.1%。",
     "基准为股票池等权持有。",
 ]
@@ -27,14 +28,17 @@ def _r(v, n=6):
 
 
 def export(data: MarketData, out_dir: str = OUT_DIR, start: str | None = None,
-           recent_trades: int = 100) -> dict:
+           recent_trades: int = 100, live: MarketData | None = None) -> dict:
+    """data：回测用（优先 universe.db）；live：模拟盘估值用（market.db），不给就用 data。"""
+    live = live or data
     os.makedirs(out_dir, exist_ok=True)
     tz = datetime.timezone(datetime.timedelta(hours=8))
     generated = datetime.datetime.now(tz).strftime("%Y-%m-%d %H:%M")
 
     summary = {"schema_version": SCHEMA_VERSION, "generated_at": generated,
-               "data_as_of": data.dates[-1], "universe": len(data.codes),
-               "notes": NOTES, "strategies": []}
+               "data_as_of": data.dates[-1], "universe": int(data.universe.iloc[-1].sum()),
+               "notes": [NOTE_PIT if data.point_in_time else NOTE_BIASED] + NOTES,
+               "backtest_source": data.source, "strategies": []}
     bt_out = {"dates": None, "bench": None, "strategies": {}}
     paper_out = {}
 
@@ -57,11 +61,11 @@ def export(data: MarketData, out_dir: str = OUT_DIR, start: str | None = None,
         st = load_state(key)
         if st:
             acct = st["account"]
-            close = data.close_ffill.iloc[-1]
+            close = live.close_ffill.iloc[-1]
             positions = []
             for code, p in acct["positions"].items():
                 last = float(close.get(code, p["entry_price"]))
-                positions.append({"code": code, "name": data.name(code), "shares": p["shares"],
+                positions.append({"code": code, "name": live.name(code), "shares": p["shares"],
                                   "entry_date": p["entry_date"], "entry_price": p["entry_price"],
                                   "last": round(last, 3),
                                   "ret": _r(last / p["entry_price"] - 1),
@@ -71,7 +75,7 @@ def export(data: MarketData, out_dir: str = OUT_DIR, start: str | None = None,
                 "capital": st["capital"], "equity": acct["equity"], "cash": acct["cash"],
                 "history": acct["history"], "positions": positions,
                 "trades": acct["trades"][-recent_trades:],
-                "pending": [{"code": c, "name": data.name(c), "weight": w}
+                "pending": [{"code": c, "name": live.name(c), "weight": w}
                             for c, w in sorted((st["pending"] or {}).items())],
             }
             entry["paper"] = {"start_date": st["start_date"], "last_date": st["last_date"],

@@ -18,11 +18,17 @@ from .data import MarketData
 FACTORS: dict[str, dict] = {}
 
 
-def factor(key: str, title: str, group: str, desc: str):
+def factor(key: str, title: str, group: str, desc: str, needs: tuple = ()):
+    """needs：需要的额外字段（如 turn、pe_ttm），数据里没有时自动跳过这个因子。"""
     def deco(fn):
-        FACTORS[key] = {"key": key, "title": title, "group": group, "desc": desc, "fn": fn}
+        FACTORS[key] = {"key": key, "title": title, "group": group, "desc": desc, "fn": fn,
+                        "needs": needs}
         return fn
     return deco
+
+
+def available(d: MarketData) -> list[str]:
+    return [k for k, f in FACTORS.items() if all(getattr(d, n, None) is not None for n in f["needs"])]
 
 
 # ---------------------------------------------------------------- 公共中间量
@@ -33,10 +39,15 @@ class _Base:
         self.d = d
         self.c = d.close
         self.cf = d.close_ffill
-        self.live = d.close.notna()                     # 当天有交易
+        # traded：当天有交易 —— 算历史窗口（波动、均量…）用它，调入指数前的历史也要算
+        # live：当天有交易且是当天的成分股 —— 只用来遮最终打分
+        self.traded = d.close.notna()
+        self.live = self.traded & d.universe
         ret = self.cf.pct_change(fill_method=None)
-        self.ret = ret.where(self.live)                 # 停牌日没有收益
-        self.amount = (d.close * d.volume).where(self.live)
+        self.ret = ret.where(self.traded)               # 停牌日没有收益
+        # universe.db 有真实成交额；market.db 只能用 前复权价×成交量 近似
+        amt = d.amount if d.amount is not None else d.close * d.volume
+        self.amount = amt.where(self.traded)
 
     def mask(self, f: pd.DataFrame) -> pd.DataFrame:
         return f.replace([np.inf, -np.inf], np.nan).where(self.live)
@@ -117,14 +128,14 @@ def range_20(d):
 @factor("vol_ratio", "量比(5日/20日)", "量价", "近 5 日均量 / 近 20 日均量")
 def vol_ratio(d):
     b = _b(d)
-    v = d.volume.where(b.live)
+    v = d.volume.where(b.traded)
     return b.mask(v.rolling(5, min_periods=4).mean() / v.rolling(20, min_periods=15).mean())
 
 
 @factor("pv_corr", "量价相关性(20日)", "量价", "近 20 日收盘价与成交量的相关系数")
 def pv_corr(d):
     b = _b(d)
-    v = d.volume.where(b.live)
+    v = d.volume.where(b.traded)
     return b.mask(b.c.rolling(20, min_periods=15).corr(v))
 
 
@@ -138,6 +149,38 @@ def illiq(d):
 @factor("amount_20", "20日平均成交额(对数)", "量价", "近 20 日成交额均值取对数，近似规模/流动性")
 def amount_20(d):
     b = _b(d); return b.mask(np.log(b.amount.rolling(20, min_periods=15).mean()))
+
+
+# ---------------------------------------------------------------- 换手 / 估值（只有 universe.db 有）
+@factor("turn_20", "20日平均换手率", "量价", "近 20 日换手率均值", needs=("turn",))
+def turn_20(d):
+    b = _b(d); return b.mask(d.turn.where(b.traded).rolling(20, min_periods=15).mean())
+
+
+@factor("turn_chg", "换手率变化(5日/60日)", "量价", "近 5 日均换手 / 近 60 日均换手", needs=("turn",))
+def turn_chg(d):
+    b = _b(d)
+    t = d.turn.where(b.traded)
+    return b.mask(t.rolling(5, min_periods=4).mean() / t.rolling(60, min_periods=45).mean())
+
+
+@factor("ep", "盈利收益率(1/PE)", "估值", "市盈率TTM 的倒数；亏损公司为负，越大越便宜", needs=("pe_ttm",))
+def ep(d):
+    b = _b(d); return b.mask(1 / d.pe_ttm)
+
+
+@factor("bp", "账面市值比(1/PB)", "估值", "市净率的倒数，越大越便宜", needs=("pb_mrq",))
+def bp(d):
+    b = _b(d)
+    pb = d.pb_mrq.where(d.pb_mrq > 0)
+    return b.mask(1 / pb)
+
+
+@factor("mktcap", "流通市值(对数，估算)", "规模", "成交额 / 换手率 ≈ 流通市值，取对数", needs=("turn", "amount"))
+def mktcap(d):
+    b = _b(d)
+    cap = (b.amount / (d.turn / 100)).where(d.turn > 0)
+    return b.mask(np.log(cap.rolling(20, min_periods=10).median()))
 
 
 # ---------------------------------------------------------------- 技术形态
@@ -197,7 +240,7 @@ def macd_slope(d):
 
 # ---------------------------------------------------------------- 统一接口
 def compute(d: MarketData, keys=None) -> dict[str, pd.DataFrame]:
-    keys = keys or list(FACTORS)
+    keys = keys or available(d)
     out = {k: FACTORS[k]["fn"](d).reindex(index=d.close.index, columns=d.close.columns)
            for k in keys}
     _cache.clear()

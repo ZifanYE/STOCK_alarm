@@ -51,9 +51,10 @@ def cmd_list(_):
 
 
 def cmd_backtest(a):
-    data = MarketData.from_db()
+    data = MarketData.research()
     keys = list(ACTIVE) if a.strategy == "all" else [a.strategy]
-    print(f"数据 {data.dates[0]} ~ {data.dates[-1]}，{len(data.codes)} 只股票\n")
+    print(f"数据 {data.source}：{data.dates[0]} ~ {data.dates[-1]}，{len(data.codes)} 只股票，"
+          f"{'每天只在当天成分股里选' if data.point_in_time else '当前成分股（有幸存者偏差）'}\n")
     print(f"  {'策略':<14} {'总收益':>8} {'年化':>8} {'基准':>8} {'超额':>8} {'最大回撤':>8} "
           f"{'夏普':>6} {'交易':>5} {'胜率':>6} {'平均每笔':>8}")
     for k in keys:
@@ -76,13 +77,14 @@ def cmd_paper(_):
 
 def cmd_export(a):
     from .report import export
-    data = MarketData.from_db()
-    export(data, out_dir=a.out, start=a.start)
+    live = MarketData.from_db()
+    data = MarketData.research()
+    export(data, out_dir=a.out, start=a.start, live=live)
 
 
 def cmd_check(a):
     from .check import lookahead
-    data = MarketData.from_db()
+    data = MarketData.research()
     keys = list(ACTIVE) if a.strategy == "all" else [a.strategy]
     failed = []
     for k in keys:
@@ -111,7 +113,7 @@ def cmd_factors(a):
     import json
     import os
     from .research import check_lookahead, run, text_report
-    data = MarketData.from_db()
+    data = MarketData.from_db() if a.biased else MarketData.research()
     if a.check:
         print("因子未来函数检查：")
         bad = check_lookahead(data, samples=a.samples)
@@ -148,6 +150,7 @@ def main():
     f.add_argument("--check", action="store_true", help="先做未来函数检查")
     f.add_argument("--samples", type=int, default=4)
     f.add_argument("--unlock-test", action="store_true", help="打开测试期（定稿时才用）")
+    f.add_argument("--biased", action="store_true", help="强制用 market.db（当前成分股），对比幸存者偏差用")
     f.add_argument("--out", default="reports/platform", help="JSON 输出目录，空字符串=不写")
     f.set_defaults(fn=cmd_factors)
     a = ap.parse_args()

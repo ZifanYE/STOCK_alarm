@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from .data import MarketData
-from .factors import FACTORS, compute
+from .factors import FACTORS, available, compute
 
 HORIZONS = [1, 5, 10, 20]
 MAIN_H = 5                    # 主要看的持有期（和每周调仓对齐）
@@ -44,7 +44,7 @@ PERIOD_NAMES = {"research": "研究期", "validate": "验证期", "test": "测�
 def forward_excess(d: MarketData, h: int) -> pd.DataFrame:
     """t 行 = t+1 开盘买、t+1+h 开盘卖的收益减去当天截面均值。买不到的为 NaN。"""
     entry = d.open.shift(-1)
-    can_buy = entry.notna() & (entry < d.limit_up.shift(-1))
+    can_buy = entry.notna() & (entry < d.limit_up.shift(-1)) & d.universe   # t 日的成分股
     exit_ = d.open.ffill().shift(-(h + 1))
     fwd = (exit_ / entry - 1).where(can_buy)
     return fwd.sub(fwd.mean(axis=1), axis=0)
@@ -92,7 +92,7 @@ def quintiles(f: pd.DataFrame, y: pd.DataFrame, dates: list, h: int, sign: float
     for t in sample:
         fv, yv = f.loc[t], y.loc[t]
         ok = fv.notna() & yv.notna()
-        if ok.sum() < MIN_STOCKS:
+        if ok.sum() < MIN_STOCKS or fv[ok].nunique() < groups:
             continue
         pct = fv[ok].rank(pct=True)
         g = np.ceil(pct * groups).clip(1, groups).astype(int)
@@ -129,7 +129,7 @@ def quintiles(f: pd.DataFrame, y: pd.DataFrame, dates: list, h: int, sign: float
 
 # ---------------------------------------------------------------- 主流程
 def run(d: MarketData, keys=None, unlock_test: bool = False) -> dict:
-    keys = keys or list(FACTORS)
+    keys = keys or available(d)
     facs = compute(d, keys)
     fwd = {h: forward_excess(d, h) for h in HORIZONS}
     ics = {k: {h: rank_ic(facs[k], fwd[h]) for h in HORIZONS} for k in keys}
@@ -166,7 +166,10 @@ def run(d: MarketData, keys=None, unlock_test: bool = False) -> dict:
     return {
         "generated_at": datetime.datetime.now(tz).strftime("%Y-%m-%d %H:%M"),
         "data_as_of": d.dates[-1],
-        "universe": len(d.codes),
+        "universe": int(d.universe.iloc[-1].sum()),
+        "codes_total": len(d.codes),
+        "source": d.source,
+        "point_in_time": bool(d.point_in_time),
         "main_horizon": MAIN_H,
         "horizons": HORIZONS,
         "round_trip_cost": ROUND_TRIP_COST,
@@ -225,7 +228,9 @@ def _p(v, fmt="{:+.1%}"):
 def text_report(res: dict) -> str:
     h = res["main_horizon"]
     per = res["periods"]
-    lines = [f"数据截至 {res['data_as_of']}，{res['universe']} 只股票",
+    src = "历史成分股（无幸存者偏差）" if res.get("point_in_time") else "当前成分股（有幸存者偏差）"
+    lines = [f"数据截至 {res['data_as_of']}，{res.get('source')}：{src}，"
+             f"共 {res.get('codes_total')} 只，最新一天成分股 {res['universe']} 只",
              f"研究期 {per['research']['start']} ~ {per['research']['end']}　"
              f"验证期 {per['validate']['start']} ~ {per['validate']['end']}　"
              f"测试期 {'🔒 锁定' if per['test']['locked'] else str(per['test']['start']) + ' ~'}",

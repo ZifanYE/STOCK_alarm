@@ -1,0 +1,74 @@
+name: universe-db
+
+# 历史成分股数据库 data/universe.db（回测/因子研究用，和每日推送的 market.db 分开）。
+# 首次：改了 fetch_universe.py 合并进 main 时自动全量抓取（约 10~20 分钟），存进 Actions 缓存。
+# 之后：quant-daily 每天增量更新；这里也可以手动运行。
+# 跑完顺便在真实数据上做因子体检 + 回测，并和「当前成分股」（有幸存者偏差）的结果对比，写进运行摘要。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'fetch_universe.py'
+      - '.github/workflows/universe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: universe-db
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Restore universe.db
+        uses: actions/cache/restore@v4
+        with:
+          path: data/universe.db
+          key: universe-db-${{ github.run_id }}
+          restore-keys: |
+            universe-db-
+
+      - name: Fetch
+        run: python fetch_universe.py
+
+      - name: Save universe.db
+        if: ${{ always() && hashFiles('data/universe.db') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: data/universe.db
+          key: universe-db-${{ github.run_id }}
+
+      - name: Restore market.db
+        uses: actions/cache/restore@v4
+        with:
+          path: data/market.db
+          key: market-db-${{ github.run_id }}
+          restore-keys: |
+            market-db-
+
+      - name: Research on point-in-time universe
+        run: |
+          set -o pipefail
+          python -m quant factors --check --out "" | tee factors.txt
+          python -m quant backtest all | tee backtest.txt
+          python -m quant factors --biased --out "" | tee factors_biased.txt || true
+          {
+            echo '### 因子体检（历史成分股，无幸存者偏差）'; echo '```'; cat factors.txt; echo '```'
+            echo '### 回测（历史成分股）'; echo '```'; cat backtest.txt; echo '```'
+            echo '### 对比：因子体检（当前成分股，有幸存者偏差）'; echo '```'; cat factors_biased.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

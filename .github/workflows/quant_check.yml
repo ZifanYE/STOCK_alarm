@@ -8,6 +8,7 @@ on:
     paths:
       - 'quant/**'
       - 'signals.py'
+      - 'fetch_universe.py'
       - '.github/workflows/quant_check.yml'
   workflow_dispatch:
 
@@ -36,6 +37,15 @@ jobs:
           key: market-db-${{ github.run_id }}
           restore-keys: |
             market-db-
+
+      # 有历史成分股库就用它（无幸存者偏差）；还没有时自动退回 market.db
+      - name: Restore universe.db
+        uses: actions/cache/restore@v4
+        with:
+          path: data/universe.db
+          key: universe-db-${{ github.run_id }}
+          restore-keys: |
+            universe-db-
 
       - name: Lookahead check
         run: |
