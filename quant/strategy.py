@@ -96,7 +96,8 @@ class SignalStrategy(Strategy):
         if slots > 0 and d in self.scores.index:
             row = self.scores.loc[d]
             today = data.close.loc[d]
-            cand = row[(row > 0) & today.notna() & ~row.index.isin(list(acct.positions))]
+            member = data.universe.loc[d]                   # 只买当天的成分股
+            cand = row[(row > 0) & today.notna() & member & ~row.index.isin(list(acct.positions))]
             # 强度高的优先；同分按代码排，保证结果可复现
             cand = cand.sort_index().sort_values(ascending=False, kind="stable")
             for code in cand.index[:slots]:

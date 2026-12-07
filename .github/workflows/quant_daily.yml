@@ -23,7 +23,7 @@ jobs:
   run:
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,29 @@ jobs:
           key: market-db-${{ github.run_id }}
           restore-keys: |
             market-db-
+
+      # 历史成分股库：增量更新（几分钟）。失败不影响模拟盘，回测会退回旧库或 market.db
+      - name: Restore universe.db
+        uses: actions/cache/restore@v4
+        with:
+          path: data/universe.db
+          key: universe-db-${{ github.run_id }}
+          restore-keys: |
+            universe-db-
+
+      - name: Update universe.db
+        id: universe
+        if: ${{ hashFiles('data/universe.db') != '' }}
+        continue-on-error: true
+        timeout-minutes: 25
+        run: python fetch_universe.py
+
+      - name: Save universe.db
+        if: ${{ steps.universe.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: data/universe.db
+          key: universe-db-${{ github.run_id }}
 
       - name: Paper trading
         run: |
