@@ -1,7 +1,8 @@
 name: universe-db
 
 # 历史成分股数据库 data/universe.db（回测/因子研究用，和每日推送的 market.db 分开）。
-# 首次：改了 fetch_universe.py 合并进 main 时自动全量抓取（约 10~20 分钟），存进 Actions 缓存。
+# 首次：改了 fetch_universe.py 合并进 main 时自动全量抓取（GitHub 连 baostock 较慢，约 1~2.5 小时），存进 Actions 缓存。
+# 一次没抓完也没关系：进度存进缓存，下次（或 quant-daily 每天 20 分钟）接着抓，抓完才会被回测使用。
 # 之后：quant-daily 每天增量更新；这里也可以手动运行。
 # 跑完顺便在真实数据上做因子体检 + 回测，并和「当前成分股」（有幸存者偏差）的结果对比，写进运行摘要。
 
@@ -23,7 +24,7 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
 
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +45,8 @@ jobs:
             universe-db-
 
       - name: Fetch
-        run: python fetch_universe.py
+        id: fetch
+        run: python fetch_universe.py --budget 150
 
       - name: Save universe.db
         if: ${{ always() && hashFiles('data/universe.db') != '' }}
@@ -54,6 +56,7 @@ jobs:
           key: universe-db-${{ github.run_id }}
 
       - name: Restore market.db
+        if: ${{ steps.fetch.outputs.complete == 'true' }}
         uses: actions/cache/restore@v4
         with:
           path: data/market.db
@@ -62,6 +65,7 @@ jobs:
             market-db-
 
       - name: Research on point-in-time universe
+        if: ${{ steps.fetch.outputs.complete == 'true' }}
         run: |
           set -o pipefail
           python -m quant factors --check --out "" | tee factors.txt

@@ -45,7 +45,8 @@ jobs:
           restore-keys: |
             market-db-
 
-      # 历史成分股库：增量更新（几分钟）。失败不影响模拟盘，回测会退回旧库或 market.db
+      # 历史成分股库：增量更新（几分钟；首次全量没抓完时每天续抓 20 分钟）。
+      # 失败不影响模拟盘；没抓完的库不会被回测使用，退回 market.db
       - name: Restore universe.db
         uses: actions/cache/restore@v4
         with:
@@ -59,7 +60,7 @@ jobs:
         if: ${{ hashFiles('data/universe.db') != '' }}
         continue-on-error: true
         timeout-minutes: 25
-        run: python fetch_universe.py
+        run: python fetch_universe.py --budget 20
 
       - name: Save universe.db
         if: ${{ steps.universe.outcome == 'success' }}
