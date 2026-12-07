@@ -77,8 +77,11 @@ class MarketData:
     def research(cls, start: str | None = None) -> "MarketData":
         """回测/因子研究用：有 universe.db 就用它（无幸存者偏差），没有就退回 market.db。"""
         if os.path.exists(UNIVERSE_PATH):
-            return cls.from_universe(UNIVERSE_PATH, start)
-        print("⚠️  没有 data/universe.db，退回 market.db（当前成分股，有幸存者偏差）")
+            if universe_complete(UNIVERSE_PATH):
+                return cls.from_universe(UNIVERSE_PATH, start)
+            print("⚠️  data/universe.db 首次全量还没抓完，退回 market.db（当前成分股，有幸存者偏差）")
+        else:
+            print("⚠️  没有 data/universe.db，退回 market.db（当前成分股，有幸存者偏差）")
         return cls.from_db(DB_PATH, start)
 
     @classmethod
@@ -154,6 +157,19 @@ class MarketData:
         daily = ret.mean(axis=1, skipna=True).fillna(0.0)
         daily.iloc[0] = 0.0
         return (1 + daily).cumprod()
+
+
+def universe_complete(path: str = UNIVERSE_PATH) -> bool:
+    """fetch_universe.py 把所有股票都抓过一遍后才记 complete=1；半成品库不拿来回测"""
+    try:
+        conn = sqlite3.connect(path)
+        try:
+            r = conn.execute("SELECT value FROM info WHERE key='complete'").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return False
+    return bool(r and r[0] == "1")
 
 
 def _membership(members: pd.DataFrame, like: pd.DataFrame) -> pd.DataFrame:

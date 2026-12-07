@@ -15,6 +15,10 @@
 用法：
     python fetch_universe.py            # 首次全量（约 10~20 分钟），之后增量
     python fetch_universe.py --limit 5  # 试水
+    python fetch_universe.py --budget 20  # 最多跑 20 分钟，没抓完的下次接着抓
+
+首次全量要等所有股票都抓过一遍，才在 info 表里记 complete=1；
+在那之前 quant 的回测/因子研究不会用这个库（退回 market.db）。
 """
 import os
 import sys
@@ -29,7 +33,7 @@ import pandas as pd
 from fetch_bs import beijing_today, to_bs_code, rs_to_df, check, fetch_industries
 
 try:
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 except Exception:
     pass
 
@@ -56,6 +60,7 @@ CREATE TABLE IF NOT EXISTS members (           -- 沪深300 成分股，从 eff_
     eff_date TEXT NOT NULL, code TEXT NOT NULL, name TEXT,
     PRIMARY KEY (eff_date, code)
 );
+CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT);
 CREATE INDEX IF NOT EXISTS idx_daily_code ON daily(code);
 """
 
@@ -93,6 +98,25 @@ def update_members(conn, today: datetime.date) -> None:
                 print(f"  成分股名单 {eff} 生效（{len(rows)} 只）")
         d += pd.Timedelta(days=7)
     print(f"✅ 成分股历史：共 {len(seen)} 版名单，本次新增 {added} 版")
+
+
+def set_info(conn, key, value):
+    conn.execute("INSERT OR REPLACE INTO info VALUES (?,?)", (key, str(value)))
+    conn.commit()
+
+
+def is_complete(conn) -> bool:
+    r = conn.execute("SELECT value FROM info WHERE key='complete'").fetchone()
+    return bool(r and r[0] == "1")
+
+
+def gh_output(**kw):
+    """在 GitHub Actions 里把结果写给后续步骤用"""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a") as f:
+            for k, v in kw.items():
+                f.write(f"{k}={v}\n")
 
 
 def all_member_codes(conn) -> list[tuple[str, str]]:
@@ -146,6 +170,8 @@ def upsert(conn, code, df):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="只处理前 N 只，试水用")
+    ap.add_argument("--budget", type=float, default=0,
+                    help="最多跑多少分钟（0=不限）；到点就停，进度已存库，下次接着抓")
     args = ap.parse_args()
 
     lg = bs.login()
@@ -166,7 +192,12 @@ def main():
 
         ok = skip = empty = fail = 0
         t0 = time.time()
+        cut = False
         for i, (code, name) in enumerate(codes, 1):
+            if args.budget and time.time() - t0 > args.budget * 60:
+                cut = True
+                print(f"\n⏸  已用满 {args.budget:.0f} 分钟，停在第 {i}/{len(codes)} 只；进度已存，下次接着抓")
+                break
             r = conn.execute("SELECT last_date FROM meta WHERE code=?", (code,)).fetchone()
             last = r[0] if r else None
             if last and last >= end:
@@ -204,7 +235,9 @@ def main():
                 fail += 1
                 print(f"[{i:3}/{len(codes)}] ❌ {name}({code}) {e}")
 
-        print(f"\n完成：成功 {ok}｜跳过 {skip}｜无数据 {empty}｜失败 {fail}"
+        if not cut and not args.limit:
+            set_info(conn, "complete", 1)   # 全部股票至少抓过一遍
+        print(f"\n{'暂停' if cut else '完成'}：成功 {ok}｜跳过 {skip}｜无数据 {empty}｜失败 {fail}"
               f"｜耗时 {(time.time() - t0) / 60:.1f} 分钟")
 
         try:
@@ -218,7 +251,10 @@ def main():
         n_row, lo, hi = conn.execute("SELECT COUNT(*), MIN(date), MAX(date) FROM daily").fetchone()
         n_code = conn.execute("SELECT COUNT(DISTINCT code) FROM daily").fetchone()[0]
         no_f = conn.execute("SELECT COUNT(*) FROM meta WHERE back_factor IS NULL").fetchone()[0]
-        print(f"\n库存：{n_code} 只，{n_row} 行，{lo} ~ {hi}；缺复权因子 {no_f} 只")
+        done = is_complete(conn)
+        print(f"\n库存：{n_code} 只，{n_row} 行，{lo} ~ {hi}；缺复权因子 {no_f} 只；"
+              f"{'首次全量已完成' if done else '首次全量还没抓完，回测暂不使用本库'}")
+        gh_output(complete=str(done).lower())
         if fail > len(codes) * 0.1:
             sys.exit(1)
     finally:
