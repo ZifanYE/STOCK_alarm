@@ -66,3 +66,11 @@ jobs:
           set -o pipefail
           python -m quant factors --check --out "" | tee factors.txt
           { echo '### 因子体检'; echo '```'; cat factors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # 多因子组合对比（只看研究期/验证期，测试期锁住）。出错不挡 PR
+      - name: Multi-factor combos
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python -m quant combo --check | tee combo.txt
+          { echo '### 多因子组合对比'; echo '```'; cat combo.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

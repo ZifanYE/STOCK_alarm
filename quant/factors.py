@@ -253,4 +253,6 @@ def standardize(f: pd.DataFrame, clip: float = 3.0) -> pd.DataFrame:
     mad = f.sub(med, axis=0).abs().median(axis=1) * 1.4826
     lo, hi = med - clip * mad, med + clip * mad
     g = f.clip(lo, hi, axis=0)
-    return g.sub(g.mean(axis=1), axis=0).div(g.std(axis=1), axis=0)
+    sd = g.std(axis=1)
+    sd = sd.where(sd > 1e-9 * (g.abs().mean(axis=1) + 1e-12))    # 截面几乎全一样：没有区分度
+    return g.sub(g.mean(axis=1), axis=0).div(sd, axis=0)

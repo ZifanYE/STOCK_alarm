@@ -8,6 +8,7 @@ python -m quant export                                回测 + 模拟盘 → rep
 python -m quant check green_shrink                    检查策略有没有未来函数
 python -m quant factors                               因子体检 → 打印表格 + reports/platform/factors.json
 python -m quant factors --check                       先检查每个因子有没有未来函数
+python -m quant combo                                 多因子组合对比（研究期/验证期，测试期锁住）
 """
 import argparse
 import sys
@@ -128,6 +129,19 @@ def cmd_factors(a):
             json.dump(_clean(res), f, ensure_ascii=False, separators=(",", ":"))
 
 
+def cmd_combo(a):
+    from .combo import check, evaluate, text_report
+    data = MarketData.research()
+    keys = a.keys.split(",") if a.keys else None
+    if a.check:
+        print("组合未来函数检查（综合分 + 回归权重）：")
+        bad = check(data, keys, samples=a.samples)
+        print("\n❌ 有未来函数：" + "、".join(bad) if bad else "✅ 全部通过\n")
+        if bad:
+            sys.exit(1)
+    print(text_report(evaluate(data, keys, top_n=a.top_n)))
+
+
 def main():
     ap = argparse.ArgumentParser(prog="python -m quant")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -153,6 +167,12 @@ def main():
     f.add_argument("--biased", action="store_true", help="强制用 market.db（当前成分股），对比幸存者偏差用")
     f.add_argument("--out", default="reports/platform", help="JSON 输出目录，空字符串=不写")
     f.set_defaults(fn=cmd_factors)
+    cb = sub.add_parser("combo")
+    cb.add_argument("--keys", help="只跑这些候选，逗号分隔")
+    cb.add_argument("--check", action="store_true", help="先做未来函数检查")
+    cb.add_argument("--samples", type=int, default=3)
+    cb.add_argument("--top-n", type=int, default=25)
+    cb.set_defaults(fn=cmd_combo)
     a = ap.parse_args()
     a.fn(a)
 
