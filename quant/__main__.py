@@ -69,8 +69,8 @@ def cmd_backtest(a):
     print(f"\n  区间 {res.start} ~ {res.end}（前 120 个交易日留作指标热身）")
 
 
-def cmd_paper(_):
-    from .paper import run
+def cmd_paper(a):
+    from .paper import load_state, run
     data = MarketData.from_db()
     print(f"模拟盘：数据截至 {data.dates[-1]}")
     research = None
@@ -80,7 +80,28 @@ def cmd_paper(_):
             print(f"  universe.db 数据截至 {research.dates[-1]}")
         except Exception as e:                      # 研究库出问题不能挡住原有模拟盘
             print(f"  ⚠️  universe.db 读取失败：{e}")
+    before = {k: load_state(k) for k in ACTIVE}
     run(data, research=research)
+    if a.notify:
+        _notify(before, data, research)
+
+
+def _notify(before, data, research):
+    """多因子精选当天有成交就推一行摘要。出任何错都不影响模拟盘本身。"""
+    from .notify import NOTIFY, build as build_msg, hold_days, new_trades, send
+    from .paper import load_state
+    try:
+        if NOTIFY not in ACTIVE:
+            return
+        buys, sells = new_trades(before.get(NOTIFY), load_state(NOTIFY))
+        msg = build_msg(build(NOTIFY).title, buys, sells, hold_days())
+        if msg:
+            print("\n" + msg)
+            send(msg)
+        else:
+            print("  多因子精选今天没有成交，不推送")
+    except Exception as e:
+        print(f"  ⚠️  调仓推送出错（不影响模拟盘）：{e}")
 
 
 def cmd_export(a):
@@ -159,7 +180,9 @@ def main():
     b.add_argument("--capital", type=float, default=1_000_000)
     b.add_argument("--set", action="append", metavar="参数=值", help="临时改参数，可多次")
     b.set_defaults(fn=cmd_backtest)
-    sub.add_parser("paper").set_defaults(fn=cmd_paper)
+    pp = sub.add_parser("paper")
+    pp.add_argument("--notify", action="store_true", help="多因子策略有调仓时推企业微信摘要")
+    pp.set_defaults(fn=cmd_paper)
     e = sub.add_parser("export")
     e.add_argument("--out", default="reports/platform"); e.add_argument("--start")
     e.set_defaults(fn=cmd_export)

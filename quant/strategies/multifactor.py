@@ -29,6 +29,8 @@ class MultiFactor(Strategy):
         "top_n": 25,
         "keep_rank": 40,          # 已持有的票排名还在这之内就继续拿
         "rebalance": 5,           # 每几个交易日调一次仓
+        "weekly": False,          # True：改成每周第一个交易日收盘后调仓（忽略 rebalance）
+        "max_per_industry": 0,    # 每个行业最多几只（0 = 不限）；防止全买成银行
         "h": 5,                   # ridge：回归的目标是之后 h 天的收益
         "window": 500,            # ridge：用过去多少个交易日的样本
         "min_window": 120,        # ridge：样本不足这么多天时不交易
@@ -99,7 +101,7 @@ class MultiFactor(Strategy):
         p, data, acct, d = self.params, ctx.data, ctx.account, ctx.date
         w = 1.0 / p["top_n"]
         held = list(acct.positions)
-        if held and data.index_of(d) % p["rebalance"] != 0:
+        if held and not self._is_rebalance_day(data, d):
             return {c: w for c in held}                     # 不是调仓日：拿着不动（空仓时立刻建仓）
 
         row = self.score.loc[d].dropna()
@@ -107,10 +109,36 @@ class MultiFactor(Strategy):
             return {c: w for c in held}
         rank = row.sort_index().sort_values(ascending=False, kind="stable")
         pos = pd.Series(np.arange(1, len(rank) + 1), index=rank.index)
-        keep = [c for c in held if c in pos.index and pos[c] <= p["keep_rank"]]
-        out = {c: w for c in keep}
+        cap = p["max_per_industry"]
+        count: dict[str, int] = {}
+
+        def room(c):
+            return not cap or count.get(data.industry.get(c, "未分类"), 0) < cap
+
+        out = {}
+        # 已持有的、排名还在 keep_rank 之内的先留下（按排名先后占行业名额）
+        for c in sorted((c for c in held if c in pos.index and pos[c] <= p["keep_rank"]),
+                        key=lambda c: pos[c]):
+            if room(c):
+                out[c] = w
+                ind = data.industry.get(c, "未分类")
+                count[ind] = count.get(ind, 0) + 1
         for c in rank.index:
             if len(out) >= p["top_n"]:
                 break
-            out.setdefault(c, w)
+            if c in out or not room(c):
+                continue
+            out[c] = w
+            ind = data.industry.get(c, "未分类")
+            count[ind] = count.get(ind, 0) + 1
         return out
+
+    def _is_rebalance_day(self, data, d: str) -> bool:
+        i = data.index_of(d)
+        if not self.params["weekly"]:
+            return i % self.params["rebalance"] == 0
+        if i == 0:
+            return True
+        # 本周第一个交易日：和上一个交易日不在同一个自然周（只看过去，不需要知道明天是不是交易日）
+        a, b = pd.Timestamp(data.dates[i - 1]), pd.Timestamp(d)
+        return a.isocalendar()[:2] != b.isocalendar()[:2]

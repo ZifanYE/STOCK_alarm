@@ -24,6 +24,25 @@ CANDIDATES = {
     "lowact": ("只用低活跃/低波动", {"factors": LOW_ACT}),
     "lean": ("精简：低换手+低波动+估值", {"factors": {"turn_20": -1.0, "vol_60": -1.0, **VALUE}}),
     "balanced": ("两类各占一半", {"factors": {k: v / 2 for k, v in LOW_ACT.items()} | VALUE}),
+    # 精选：集中持股、每周一次、每个行业最多 2 只
+    "select10": ("精选 10 只，行业最多 2 只，每周调仓",
+                 {"factors": {k: v / 2 for k, v in LOW_ACT.items()} | VALUE,
+                  "top_n": 10, "keep_rank": 20, "weekly": True, "max_per_industry": 2}),
+    "select3": ("精选 3 只，每个行业 1 只，排名掉出前 6 才卖",
+                {"factors": {k: v / 2 for k, v in LOW_ACT.items()} | VALUE,
+                 "top_n": 3, "keep_rank": 6, "weekly": True, "max_per_industry": 1}),
+    "select3_k10": ("精选 3 只，每个行业 1 只，排名掉出前 10 才卖（换手更低）",
+                    {"factors": {k: v / 2 for k, v in LOW_ACT.items()} | VALUE,
+                     "top_n": 3, "keep_rank": 10, "weekly": True, "max_per_industry": 1}),
+    "select3_nocap": ("精选 3 只，不限行业（对照）",
+                      {"factors": {k: v / 2 for k, v in LOW_ACT.items()} | VALUE,
+                       "top_n": 3, "keep_rank": 6, "weekly": True}),
+    "select10_nocap": ("精选 10 只，不限行业（对照）",
+                       {"factors": {k: v / 2 for k, v in LOW_ACT.items()} | VALUE,
+                        "top_n": 10, "keep_rank": 20, "weekly": True}),
+    "select15": ("精选 15 只，行业最多 2 只，每周调仓",
+                 {"factors": {k: v / 2 for k, v in LOW_ACT.items()} | VALUE,
+                  "top_n": 15, "keep_rank": 30, "weekly": True, "max_per_industry": 2}),
     "ridge6": ("同 6 个因子，滚动回归定权重",
                {"factors": {**LOW_ACT, **VALUE}, "mode": "ridge"}),
     "ridge_all": ("全部因子丢进回归（对照：会不会过拟合）", {"factors": "ALL", "mode": "ridge"}),
@@ -48,7 +67,7 @@ def evaluate(data: MarketData, keys=None, top_n: int = 25, unlock_test: bool = F
     out = []
     for k in keys:
         title, spec = CANDIDATES[k]
-        p = _params(spec, data) | {"top_n": top_n}
+        p = {"top_n": top_n} | _params(spec, data)     # 候选自己写了 top_n 就用自己的
         s = MultiFactor(**p)
         s.prepare(data)
         ic = rank_ic(s.score, y)
@@ -78,7 +97,7 @@ def text_report(rows: list[dict]) -> str:
         return "   —  " if v is None or (isinstance(v, float) and np.isnan(v)) else f"{v:+6.1%}"
 
     lines = ["多因子组合对比（只看研究期 / 验证期，测试期锁住）",
-             "IC = 综合分的日均 5 日 Rank IC；回测 = 每周买前 25 只等权，含全部交易成本；超额 = 年化收益 − 等权基准年化",
+             "IC = 综合分的日均 5 日 Rank IC；回测 = 每周买综合分前 N 只等权（默认 25，精选组合见说明），含全部交易成本；超额 = 年化收益 − 等权基准年化",
              "",
              f"  {'组合':<10} {'研究IC':>7} {'t':>5} {'验证IC':>7} │ {'研究年化':>7} {'超额':>7} {'回撤':>7} {'夏普':>5} │"
              f" {'验证年化':>7} {'超额':>7} {'回撤':>7} {'夏普':>5} {'交易':>5}  说明"]
