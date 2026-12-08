@@ -69,12 +69,15 @@ jobs:
           path: data/universe.db
           key: universe-db-${{ github.run_id }}
 
+      # 多因子策略有调仓（成交 / 明日计划）时推一条简短摘要到企业微信；推送出错不影响模拟盘
       - name: Paper trading
+        env:
+          WECOM_HOOK: ${{ secrets.WECOM_HOOK }}
         run: |
           if [ ! -f data/market.db ]; then
             echo "❌ 没取到 market.db 缓存，先让 daily-signal 跑一次"; exit 1
           fi
-          python -m quant paper
+          python -m quant paper --notify
 
       - name: Backtest & export
         run: python -m quant export
