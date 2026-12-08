@@ -122,7 +122,8 @@ def check(data: MarketData, keys=None, samples: int = 3, seed: int = 0) -> list[
         for d in dates:
             t = MultiFactor(**spec)
             t.prepare(truncate(data, d))
-            a, b = full.score.loc[d], t.score.loc[d]
+            a = full.score.loc[d]
+            b = t.score.loc[d].reindex(a.index)    # 截断数据里没有 t 之后才上市的票
             wa, wb = full.weights.loc[d].values, t.weights.loc[d].values
             ok = (a.isna().equals(b.isna()) and np.allclose(a.fillna(0), b.fillna(0), atol=1e-9)
                   and np.allclose(np.nan_to_num(wa), np.nan_to_num(wb), atol=1e-9))
