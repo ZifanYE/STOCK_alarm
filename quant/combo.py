@@ -42,7 +42,7 @@ def _period_range(period: str) -> tuple[str | None, str | None]:
     return PERIODS[period]
 
 
-def evaluate(data: MarketData, keys=None, top_n: int = 25) -> list[dict]:
+def evaluate(data: MarketData, keys=None, top_n: int = 25, unlock_test: bool = False) -> list[dict]:
     keys = keys or list(CANDIDATES)
     y = forward_excess(data, MAIN_H)
     out = []
@@ -54,8 +54,8 @@ def evaluate(data: MarketData, keys=None, top_n: int = 25) -> list[dict]:
         ic = rank_ic(s.score, y)
         rec = {"key": k, "title": title, "factors": s.keys, "mode": p.get("mode", "fixed"),
                "ic": {}, "bt": {}}
-        for per in ("research", "validate"):
-            rec["ic"][per] = _ic_stats(ic.reindex(period_dates(data.dates, per, MAIN_H, False))
+        for per in ("research", "validate") + (("test",) if unlock_test else ()):
+            rec["ic"][per] = _ic_stats(ic.reindex(period_dates(data.dates, per, MAIN_H, True))
                                        .dropna(), MAIN_H)
             lo, hi = _period_range(per)
             strat = MultiFactor(**p)
@@ -96,6 +96,13 @@ def text_report(rows: list[dict]) -> str:
                   f"（{b['research']['start']} ~ {b['research']['end']}）　"
                   f"验证期 {pc(b['validate']['bench_annual'])}"
                   f"（{b['validate']['start']} ~ {b['validate']['end']}）"]
+    for r in rows:
+        if "test" in r["bt"]:
+            t, it = r["bt"]["test"], r["ic"]["test"] or {}
+            lines.append(f"  🔓 测试期 {r['key']}（{t['start']} ~ {t['end']}）：IC {it.get('mean', np.nan):+.3f}"
+                         f"　年化 {pc(t['annual_return'])}　基准 {pc(t['bench_annual'])}"
+                         f"　超额 {pc(t['excess_annual'])}　回撤 {pc(t['max_drawdown'])}"
+                         f"　夏普 {t['sharpe'] or 0:.2f}　交易 {t.get('trades', 0)}")
     for r in rows:
         if r.get("last_weights"):
             ws = sorted(r["last_weights"].items(), key=lambda kv: -abs(kv[1]))

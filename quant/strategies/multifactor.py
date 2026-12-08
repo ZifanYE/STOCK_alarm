@@ -22,6 +22,7 @@ class MultiFactor(Strategy):
     name = "multifactor"
     title = "多因子打分"
     description = "多个因子 z 分加权合成，每周买综合分最高的一批，等权持有。"
+    data_source = "research"      # 需要换手率、PB、PE，只有 universe.db 有
     defaults = {
         "factors": {"turn_20": -1.0, "vol_60": -1.0, "bp": 1.0, "ep": 1.0},
         "mode": "fixed",          # fixed | ridge
@@ -98,8 +99,8 @@ class MultiFactor(Strategy):
         p, data, acct, d = self.params, ctx.data, ctx.account, ctx.date
         w = 1.0 / p["top_n"]
         held = list(acct.positions)
-        if data.index_of(d) % p["rebalance"] != 0:
-            return {c: w for c in held}                     # 不是调仓日：拿着不动
+        if held and data.index_of(d) % p["rebalance"] != 0:
+            return {c: w for c in held}                     # 不是调仓日：拿着不动（空仓时立刻建仓）
 
         row = self.score.loc[d].dropna()
         if row.empty:

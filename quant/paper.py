@@ -71,5 +71,16 @@ def step_one(key: str, data: MarketData, capital: float = 1_000_000) -> dict:
     return state
 
 
-def run(data: MarketData, keys: list[str] | None = None) -> dict:
-    return {k: step_one(k, data) for k in (keys or list(ACTIVE))}
+def run(data: MarketData, keys: list[str] | None = None,
+        research: MarketData | None = None) -> dict:
+    """data：market.db；research：universe.db，给 data_source="research" 的策略用（没有就跳过它们）。"""
+    out = {}
+    for k in keys or list(ACTIVE):
+        if build(k).data_source == "research":
+            if research is None or not research.point_in_time:
+                print(f"  {k}: 需要 universe.db，暂时跳过")
+                continue
+            out[k] = step_one(k, research)
+        else:
+            out[k] = step_one(k, data)
+    return out

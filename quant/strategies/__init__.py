@@ -13,6 +13,11 @@ ACTIVE = {
     "divergence": ("divergence", {}),
     "macd_combo": ("macd_combo", {}),
     "green_shrink": ("green_shrink", {}),
+    # 2026-12-08 用 python -m quant combo 在研究期/验证期上选定（测试期未参与挑选）
+    "mf_balanced": ("multifactor", {
+        "factors": {"turn_20": -0.5, "range_20": -0.5, "vol_20": -0.5, "vol_60": -0.5,
+                    "bp": 1.0, "ep": 1.0},
+        "mode": "fixed", "top_n": 25, "keep_rank": 40, "rebalance": 5}),
 }
 
 
@@ -23,4 +28,8 @@ def build(key: str, **overrides):
         raise KeyError(f"没有策略 {key}，可用：{sorted(set(ACTIVE) | set(STRATEGIES))}")
     s = STRATEGIES[name](**{**params, **overrides})
     s.key = key
+    if key in ACTIVE and name == "multifactor":
+        s.title = "多因子：低波动+估值"
+        s.description = ("低换手、低振幅、低波动（合占一半）+ 低 PB、低 PE（合占一半），"
+                         "每周买综合分前 25 只等权；已持有的排名还在前 40 就不卖。")
     return s

@@ -35,6 +35,9 @@ class Strategy:
     title = ""
     description = ""
     defaults: dict = {}
+    # 模拟盘用哪份数据：live = market.db（当前成分股，每日推送同源）；
+    # research = universe.db（要换手率、PE、PB 等字段的策略）
+    data_source = "live"
 
     def __init__(self, **params):
         unknown = set(params) - set(self.defaults)
