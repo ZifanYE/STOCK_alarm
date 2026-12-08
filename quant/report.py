@@ -61,11 +61,12 @@ def export(data: MarketData, out_dir: str = OUT_DIR, start: str | None = None,
         st = load_state(key)
         if st:
             acct = st["account"]
-            close = live.close_ffill.iloc[-1]
+            src = data if s.data_source == "research" and data.point_in_time else live
+            close = src.close_ffill.iloc[-1]
             positions = []
             for code, p in acct["positions"].items():
                 last = float(close.get(code, p["entry_price"]))
-                positions.append({"code": code, "name": live.name(code), "shares": p["shares"],
+                positions.append({"code": code, "name": src.name(code), "shares": p["shares"],
                                   "entry_date": p["entry_date"], "entry_price": p["entry_price"],
                                   "last": round(last, 3),
                                   "ret": _r(last / p["entry_price"] - 1),
@@ -75,7 +76,7 @@ def export(data: MarketData, out_dir: str = OUT_DIR, start: str | None = None,
                 "capital": st["capital"], "equity": acct["equity"], "cash": acct["cash"],
                 "history": acct["history"], "positions": positions,
                 "trades": acct["trades"][-recent_trades:],
-                "pending": [{"code": c, "name": live.name(c), "weight": w}
+                "pending": [{"code": c, "name": src.name(c), "weight": w}
                             for c, w in sorted((st["pending"] or {}).items())],
             }
             entry["paper"] = {"start_date": st["start_date"], "last_date": st["last_date"],

@@ -73,4 +73,6 @@ jobs:
         run: |
           set -o pipefail
           python -m quant combo --check | tee combo.txt
+          # 已定稿的组合（mf_balanced = balanced）：测试期也打开看
+          python -m quant combo --keys balanced --unlock-test | tail -4 | tee -a combo.txt
           { echo '### 多因子组合对比'; echo '```'; cat combo.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

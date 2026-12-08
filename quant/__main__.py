@@ -73,7 +73,14 @@ def cmd_paper(_):
     from .paper import run
     data = MarketData.from_db()
     print(f"模拟盘：数据截至 {data.dates[-1]}")
-    run(data)
+    research = None
+    if any(build(k).data_source == "research" for k in ACTIVE):
+        try:
+            research = MarketData.research()
+            print(f"  universe.db 数据截至 {research.dates[-1]}")
+        except Exception as e:                      # 研究库出问题不能挡住原有模拟盘
+            print(f"  ⚠️  universe.db 读取失败：{e}")
+    run(data, research=research)
 
 
 def cmd_export(a):
@@ -139,7 +146,7 @@ def cmd_combo(a):
         print("\n❌ 有未来函数：" + "、".join(bad) if bad else "✅ 全部通过\n")
         if bad:
             sys.exit(1)
-    print(text_report(evaluate(data, keys, top_n=a.top_n)))
+    print(text_report(evaluate(data, keys, top_n=a.top_n, unlock_test=a.unlock_test)))
 
 
 def main():
@@ -172,6 +179,7 @@ def main():
     cb.add_argument("--check", action="store_true", help="先做未来函数检查")
     cb.add_argument("--samples", type=int, default=3)
     cb.add_argument("--top-n", type=int, default=25)
+    cb.add_argument("--unlock-test", action="store_true", help="也看测试期（只对已定稿的组合用）")
     cb.set_defaults(fn=cmd_combo)
     a = ap.parse_args()
     a.fn(a)
