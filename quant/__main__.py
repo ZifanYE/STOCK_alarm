@@ -87,27 +87,19 @@ def cmd_paper(a):
 
 
 def _notify(before, data, research):
-    """调仓摘要推企业微信。出任何错都不影响模拟盘本身。"""
-    from .notify import NOTIFY, build as build_msg, events, send
+    """多因子精选当天有成交就推一行摘要。出任何错都不影响模拟盘本身。"""
+    from .notify import NOTIFY, build as build_msg, hold_days, new_trades, send
     from .paper import load_state
     try:
-        names = lambda c: (research.name(c) if research is not None else data.name(c))  # noqa: E731
-        changes = {}
-        for k in NOTIFY:
-            if k not in ACTIVE:
-                continue
-            after = load_state(k)
-            if after is None:
-                continue
-            ret = after["account"]["equity"] / after["capital"] - 1
-            changes[k] = (build(k).title, ret, events(before.get(k), after, names))
-        day = max((s["last_date"] for k in changes if (s := load_state(k))), default="")
-        msg = build_msg(changes, day)
+        if NOTIFY not in ACTIVE:
+            return
+        buys, sells = new_trades(before.get(NOTIFY), load_state(NOTIFY))
+        msg = build_msg(build(NOTIFY).title, buys, sells, hold_days())
         if msg:
             print("\n" + msg)
             send(msg)
         else:
-            print("  多因子模拟盘今天没有调仓，不推送")
+            print("  多因子精选今天没有成交，不推送")
     except Exception as e:
         print(f"  ⚠️  调仓推送出错（不影响模拟盘）：{e}")
 

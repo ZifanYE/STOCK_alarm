@@ -1,63 +1,48 @@
 """
-模拟盘调仓通知：只发简短摘要到企业微信，详细成交和持仓在网站「🧪 策略中心」看。
+模拟盘调仓通知：只推「多因子精选」，一行字，详细成交和持仓在网站「🧪 策略中心」看。
 
-只在真的有变化时发：
-  - 今天开盘按计划成交了（买了几只、卖了几只）
-  - 今天收盘后算出明天要调仓（计划买入 / 卖出哪几只）
-没有变化就不发。quant-daily 重跑同一天不会重复发（模拟盘没推进就没有新事件）。
+    多因子精选：今日买 2 只、卖 2 只，计划持有约 60 个交易日
+
+只在当天真的有成交时发；没成交不发，quant-daily 重跑同一天也不会重复发。
+「计划持有」= 这个策略回测里每笔交易的平均持有天数（来自上一次导出的 summary.json）；
+它没有固定的卖出日，排名掉出前 keep_rank 才卖，所以只能给一个历史平均。
 """
+import json
 import os
 
 import requests
 
-NOTIFY = ["mf_balanced", "mf_select"]      # 推送这些策略的调仓
-MAX_BYTES = 4000                            # 企业微信文本上限 4096 字节
+NOTIFY = "mf_select"
+SUMMARY = os.path.join("reports", "platform", "summary.json")
 
 
-def events(before: dict, after: dict, name) -> list[str]:
-    """before/after：模拟盘推进前后的状态；name(code) → 股票名。返回这个策略的摘要行。"""
+def new_trades(before: dict | None, after: dict | None) -> tuple[int, int]:
+    """模拟盘这次推进新增的买入、卖出笔数。"""
+    if after is None:
+        return 0, 0
     old_last = (before or {}).get("last_date")
-    if after is None or (before and old_last == after.get("last_date")):
-        return []                                   # 模拟盘没推进：没有新事件
-    acct = after["account"]
-    lines = []
-    trades = [t for t in acct["trades"] if old_last is None or t["date"] > old_last]
-    buys = [t for t in trades if t["side"] == "buy"]
-    sells = [t for t in trades if t["side"] == "sell"]
-    if buys or sells:
-        lines.append(f"  成交：买 {len(buys)} 只、卖 {len(sells)} 只")
-        if sells:
-            lines.append("    卖：" + "、".join(f"{t['name']}({t['ret']:+.1%})" for t in sells[:8])
-                         + ("…" if len(sells) > 8 else ""))
-        if buys:
-            lines.append("    买：" + "、".join(t["name"] for t in buys[:8])
-                         + ("…" if len(buys) > 8 else ""))
-    pending = set(after.get("pending") or {})
-    held = set(acct["positions"])
-    plan_buy, plan_sell = sorted(pending - held), sorted(held - pending)
-    if plan_buy or plan_sell:
-        lines.append(f"  明日计划：买 {len(plan_buy)} 只、卖 {len(plan_sell)} 只")
-        if plan_sell:
-            lines.append("    卖：" + "、".join(name(c) for c in plan_sell[:8])
-                         + ("…" if len(plan_sell) > 8 else ""))
-        if plan_buy:
-            lines.append("    买：" + "、".join(name(c) for c in plan_buy[:8])
-                         + ("…" if len(plan_buy) > 8 else ""))
-    return lines
+    if before and old_last == after.get("last_date"):
+        return 0, 0                                   # 没推进：没有新成交
+    trades = [t for t in after["account"]["trades"] if old_last is None or t["date"] > old_last]
+    return (sum(t["side"] == "buy" for t in trades), sum(t["side"] == "sell" for t in trades))
 
 
-def build(changes: dict, day: str) -> str | None:
-    """changes：key → (title, 收益, 摘要行)。没有任何变动返回 None。"""
-    blocks = []
-    for key, (title, ret, lines) in changes.items():
-        if lines:
-            blocks.append(f"【{title}】累计 {ret:+.2%}\n" + "\n".join(lines))
-    if not blocks:
+def hold_days(key: str = NOTIFY) -> float | None:
+    try:
+        with open(SUMMARY, encoding="utf-8") as f:
+            for s in json.load(f)["strategies"]:
+                if s["key"] == key:
+                    return s["backtest"].get("avg_hold_days")
+    except Exception:
+        pass
+    return None
+
+
+def build(title: str, buys: int, sells: int, days: float | None) -> str | None:
+    if not buys and not sells:
         return None
-    msg = f"📈 模拟盘调仓 {day}\n\n" + "\n\n".join(blocks) + "\n\n详细成交与持仓见网站「量化交易 → 🧪 策略中心」"
-    while len(msg.encode()) > MAX_BYTES:                     # 保险：超长就截断
-        msg = msg[: int(len(msg) * 0.9)] + "…"
-    return msg
+    hold = f"计划持有约 {days:.0f} 个交易日" if days else "至少持有一周（每周调仓）"
+    return f"{title}：今日买 {buys} 只、卖 {sells} 只，{hold}"
 
 
 def send(msg: str) -> bool:
@@ -72,5 +57,5 @@ def send(msg: str) -> bool:
         print(f"  ❌ 推送异常：{e}")
         return False
     ok = res.get("errcode") == 0
-    print("  ✅ 已推送调仓摘要" if ok else f"  ❌ 推送失败 {res}")
+    print("  ✅ 已推送" if ok else f"  ❌ 推送失败 {res}")
     return ok

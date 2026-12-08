@@ -38,7 +38,7 @@ def build(key: str, **overrides):
         s.description = ("低换手、低振幅、低波动（合占一半）+ 低 PB、低 PE（合占一半），"
                          "每周买综合分前 25 只等权；已持有的排名还在前 40 就不卖。")
     elif key == "mf_select":
-        s.title = "多因子精选：10 只"
+        s.title = "多因子精选"
         s.description = ("和「低波动+估值」同一套打分，但只拿前 10 只、每个行业最多 2 只，"
                          "每周第一个交易日收盘后调仓；已持有的排名还在前 20 就不卖。")
     return s
