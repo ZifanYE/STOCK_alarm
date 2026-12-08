@@ -11,21 +11,46 @@
  },
  "capital": 1000000,
  "start_date": "2026-12-07",
- "last_date": "2026-12-07",
+ "last_date": "2026-12-08",
  "pending": {
-  "002714": 0.1
+  "002714": 0.1,
+  "601006": 0.1
  },
  "account": {
-  "cash": 1000000,
-  "equity": 1000000,
-  "positions": {},
-  "trades": [],
+  "cash": 900929.30231404,
+  "equity": 1001623.30231404,
+  "positions": {
+   "002714": {
+    "code": "002714",
+    "shares": 2300,
+    "entry_date": "2026-12-08",
+    "entry_price": 43.06302,
+    "cost": 99070.69768596001
+   }
+  },
+  "trades": [
+   {
+    "date": "2026-12-08",
+    "side": "buy",
+    "code": "002714",
+    "name": "牧原股份",
+    "shares": 2300,
+    "price": 43.063,
+    "fee": 25.75
+   }
+  ],
   "history": [
    {
     "date": "2026-12-07",
     "cash": 1000000,
     "equity": 1000000,
     "positions": 0
+   },
+   {
+    "date": "2026-12-08",
+    "cash": 900929.3,
+    "equity": 1001623.3,
+    "positions": 1
    }
   ]
  }

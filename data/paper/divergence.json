@@ -9,7 +9,7 @@
  },
  "capital": 1000000,
  "start_date": "2026-12-07",
- "last_date": "2026-12-07",
+ "last_date": "2026-12-08",
  "pending": {},
  "account": {
   "cash": 1000000,
@@ -19,6 +19,12 @@
   "history": [
    {
     "date": "2026-12-07",
+    "cash": 1000000,
+    "equity": 1000000,
+    "positions": 0
+   },
+   {
+    "date": "2026-12-08",
     "cash": 1000000,
     "equity": 1000000,
     "positions": 0
