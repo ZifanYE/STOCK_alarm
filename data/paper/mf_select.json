@@ -1,0 +1,47 @@
+{
+ "key": "mf_select",
+ "strategy": "multifactor",
+ "title": "多因子精选",
+ "params": {
+  "factors": {
+   "turn_20": -0.5,
+   "range_20": -0.5,
+   "vol_20": -0.5,
+   "vol_60": -0.5,
+   "bp": 1.0,
+   "ep": 1.0
+  },
+  "mode": "fixed",
+  "top_n": 3,
+  "keep_rank": 6,
+  "rebalance": 5,
+  "weekly": true,
+  "max_per_industry": 1,
+  "h": 5,
+  "window": 500,
+  "min_window": 120,
+  "lam": 0.1
+ },
+ "capital": 1000000,
+ "start_date": "2026-12-09",
+ "last_date": "2026-12-09",
+ "pending": {
+  "600015": 0.3333333333333333,
+  "601186": 0.3333333333333333,
+  "600741": 0.3333333333333333
+ },
+ "account": {
+  "cash": 1000000,
+  "equity": 1000000,
+  "positions": {},
+  "trades": [],
+  "history": [
+   {
+    "date": "2026-12-09",
+    "cash": 1000000,
+    "equity": 1000000,
+    "positions": 0
+   }
+  ]
+ }
+}
