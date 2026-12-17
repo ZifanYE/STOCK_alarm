@@ -91,9 +91,16 @@ def scan(conn) -> tuple[list[dict], list[dict]]:
         print("❌ 数据库是空的。先跑： python fetch_bs.py --full")
         sys.exit(1)
 
+    # 只扫「最新数据日有行情」的票。被调出沪深300 的票 fetch_bs 不再更新，
+    # 停牌的票当天也没有 K 线 —— 它们的最后一根 K 线是旧的，拿来判断信号
+    # 会每天把同一个旧信号（连同旧价格）重复推一遍。
+    newest = conn.execute("SELECT MAX(date) FROM daily").fetchone()[0]
+
     hits, pre = [], []
     for code, name, kind, industry in codes:
         df = store.load(conn, code, limit=400)
+        if df is None or str(df["date"].iloc[-1]) != str(newest):
+            continue
         info = {"code": code, "name": name, "kind": kind, "industry": industry}
         r = sig.scan_latest(df)
         if r:
